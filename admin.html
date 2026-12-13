@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin console – Meridian Clinic</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="side-brand"><h2>Meridian Clinic</h2><span>Admin console</span></div>
+    <nav class="side-nav" aria-label="Main">
+      <button id="navSlots">Doctor slots</button>
+      <button id="navUsers">Patient accounts</button>
+    </nav>
+    <div class="side-foot"><div class="name">Administrator</div><button class="btn sm" id="logout">Sign out</button></div>
+  </aside>
+
+  <main class="content">
+    <div class="stats" id="stats"></div>
+
+    <section id="slotsPanel">
+      <div class="page-head"><h1>Doctor slots</h1></div>
+      <div class="card">
+        <form id="slotForm" class="form">
+          <div class="field"><label for="sd">Doctor</label><select id="sd"></select></div>
+          <div class="field"><label for="sdate">Date</label><input id="sdate" type="date"></div>
+          <div class="field"><label for="stime">Time</label><input id="stime" type="time"></div>
+          <button class="btn" type="submit">Add slot</button>
+        </form>
+        <div id="slotErr" class="err" role="alert" style="margin:1rem 0 0" hidden></div>
+      </div>
+      <div class="bar">
+        <select id="fdoc" aria-label="Filter by doctor"></select>
+        <select id="fstat" aria-label="Filter by status"><option value="">All statuses</option><option value="open">Open</option><option value="booked">Booked</option></select>
+      </div>
+      <div class="scroll" id="slotList"></div>
+    </section>
+
+    <section id="usersPanel" hidden>
+      <div class="page-head"><h1>Patient accounts</h1></div>
+      <div class="card">
+        <form id="userForm" class="form">
+          <div class="field"><label for="an">Full name</label><input id="an" autocomplete="off"></div>
+          <div class="field"><label for="au">Username</label><input id="au" autocapitalize="none" autocomplete="off"></div>
+          <div class="field"><label for="ap">Password</label><input id="ap" type="password" autocomplete="new-password"></div>
+          <button class="btn" type="submit">Add patient</button>
+        </form>
+        <div id="userErr" class="err" role="alert" style="margin:1rem 0 0" hidden></div>
+      </div>
+      <div class="scroll" id="userList" style="margin-top:1.5rem"></div>
+    </section>
+  </main>
+</div>
+
+<script src="app.js"></script>
+<script>
+if(!HMS.guard("admin")) throw new Error("not signed in");
+var $=function(i){return document.getElementById(i)};
+function showErr(id,m){$(id).textContent=m;$(id).hidden=!m}
+
+function renderStats(){
+  var db=HMS.db, booked=db.slots.filter(function(s){return s.by}).length;
+  $("stats").innerHTML=[[db.slots.length-booked,"Open slots"],[booked,"Booked slots"],[db.users.length,"Patients"],[db.users.filter(function(u){return u.active}).length,"Active accounts"]]
+    .map(function(x){return '<div class="stat"><b>'+x[0]+'</b>'+x[1]+'</div>'}).join("");
+}
+
+function renderSlots(){
+  var db=HMS.db, keep=$("fdoc").value, keepSd=$("sd").value;
+  $("sd").innerHTML=db.docs.map(function(d){return '<option value="'+d.id+'">'+HMS.esc(d.name)+'</option>'}).join("");
+  if(keepSd)$("sd").value=keepSd;
+  $("fdoc").innerHTML='<option value="">All doctors</option>'+db.docs.map(function(d){return '<option value="'+d.id+'"'+(d.id===keep?' selected':'')+'>'+HMS.esc(d.name)+'</option>'}).join("");
+  $("sdate").min=HMS.iso(new Date());
+  var fd=$("fdoc").value, fs=$("fstat").value;
+  var rows=db.slots.filter(function(s){return (!fd||s.doc===fd)&&(!fs||(fs==="open")===!s.by)}).sort(function(a,b){return HMS.cmp(a,b)||0});
+  $("slotList").innerHTML=rows.length
+    ? '<table><thead><tr><th>Doctor</th><th>Date</th><th>Time</th><th>Status</th><th></th></tr></thead><tbody>'+rows.map(function(s){
+        var d=HMS.docOf(s.doc)||{name:"Unknown doctor",spec:""}, u=s.by&&HMS.userOf(s.by);
+        return '<tr><td><div class="who-cell"><div class="avatar" style="background:'+HMS.color(d.name)+'">'+HMS.initials(d.name)+'</div><div>'+HMS.esc(d.name)+'<div class="spec">'+HMS.esc(d.spec)+'</div></div></div></td><td>'+HMS.fmtDate(s.date)+'</td><td>'+s.time+'</td><td>'+(s.by?'<span class="tag bad">Booked by '+HMS.esc(u?u.name:"unknown")+'</span>':'<span class="tag">Open</span>')+'</td><td><button class="btn danger sm" data-slot="'+s.id+'">Remove</button></td></tr>';
+      }).join("")+'</tbody></table>'
+    : '<div class="empty">No slots match. Add one above.</div>';
+}
+
+function renderUsers(){
+  var db=HMS.db;
+  $("userList").innerHTML=db.users.length
+    ? '<table><thead><tr><th>Patient</th><th>Username</th><th>Appointment</th><th>Status</th><th></th></tr></thead><tbody>'+db.users.map(function(u){
+        var a=HMS.myAppt(u.id);
+        return '<tr><td><div class="who-cell"><div class="avatar" style="background:'+HMS.color(u.name)+'">'+HMS.initials(u.name)+'</div>'+HMS.esc(u.name)+'</div></td><td>'+HMS.esc(u.username)+'</td><td>'+(a?HMS.esc((HMS.docOf(a.doc)||{name:"Unknown doctor"}).name)+', '+HMS.fmtDate(a.date)+' '+a.time:'<span class="muted">None</span>')+'</td><td><span class="tag'+(u.active?'':' bad')+'">'+(u.active?'Active':'Disabled')+'</span></td><td><button class="btn ghost sm" data-toggle="'+u.id+'">'+(u.active?'Disable':'Enable')+'</button> <button class="btn danger sm" data-user="'+u.id+'">Remove</button></td></tr>';
+      }).join("")+'</tbody></table>'
+    : '<div class="empty">No patient accounts yet.</div>';
+}
+
+async function render(){try{await HMS.refresh()}catch(e){HMS.toast(e.message)} renderStats();renderSlots();renderUsers()}
+function showTab(t){
+  var s=t==="slots"; $("slotsPanel").hidden=!s; $("usersPanel").hidden=s;
+  $("navSlots").setAttribute("aria-current",s?"page":"false"); $("navUsers").setAttribute("aria-current",s?"false":"page");
+}
+$("navSlots").onclick=function(){showTab("slots")}; $("navUsers").onclick=function(){showTab("users")};
+$("fdoc").onchange=$("fstat").onchange=renderSlots;
+$("logout").onclick=HMS.logout;
+
+$("slotForm").onsubmit=async function(e){
+  e.preventDefault(); var doc=$("sd").value, d=$("sdate").value, t=$("stime").value;
+  if(!d||!t) return showErr("slotErr","Choose a date and a time.");
+  if(d<HMS.iso(new Date())) return showErr("slotErr","Choose today or a later date.");
+  try{await HMS.api("POST","/api/slots",{doc:doc,date:d,time:t});showErr("slotErr","");HMS.toast("Slot added.");render()}
+  catch(err){showErr("slotErr",err.message)}
+};
+$("userForm").onsubmit=async function(e){
+  e.preventDefault();
+  try{await HMS.api("POST","/api/users",{name:$("an").value.trim(),username:$("au").value.trim(),password:$("ap").value.trim()});
+    $("userForm").reset();showErr("userErr","");HMS.toast("Patient added.");render()}
+  catch(err){showErr("userErr",err.message)}
+};
+
+document.addEventListener("click",function(e){
+  var t=e.target.closest("[data-toggle]"), sl=e.target.closest("[data-slot]"), us=e.target.closest("[data-user]");
+  async function call(m,u,msg){try{await HMS.api(m,u);HMS.toast(msg)}catch(err){HMS.toast(err.message)} render()}
+  if(t){var u=HMS.userOf(t.dataset.toggle); if(!u) return render(); call("PATCH","/api/users/"+u.id+"/toggle",u.active?"Account disabled.":"Account enabled.")}
+  else if(sl){
+    var s=HMS.db.slots.filter(function(x){return x.id===sl.dataset.slot})[0]; if(!s) return render();
+    var d=HMS.docOf(s.doc)||{name:"Unknown doctor"}, u2=s.by&&HMS.userOf(s.by);
+    var rows=[["Doctor",d.name],["Date",HMS.fmtDate(s.date)],["Time",s.time]]; if(u2) rows.push(["Booked by",u2.name+" (will be cancelled)"]);
+    HMS.confirm({title:"Remove this slot?",ok:"Remove slot",danger:true,rows:rows},function(){call("DELETE","/api/slots/"+s.id,"Slot removed.")});
+  } else if(us){
+    var p=HMS.userOf(us.dataset.user); if(!p) return render();
+    HMS.confirm({title:"Remove this account?",ok:"Remove account",danger:true,rows:[["Patient",p.name],["Username",p.username],["Appointment","Any booking is released"]]},function(){call("DELETE","/api/users/"+p.id,"Account removed.")});
+  }
+});
+showTab("slots"); render();
+</script>
+</body>
+</html>

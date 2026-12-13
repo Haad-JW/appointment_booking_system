@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in – Meridian Clinic</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="login">
+  <section class="login-side">
+    <div>
+      <h1>Meridian Clinic</h1>
+      <p>Book your next visit with a doctor in a few taps, or manage clinic schedules and patient accounts.</p>
+    </div>
+    <svg class="pulse" viewBox="0 0 360 60" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M0 32h110l16-26 26 50 20-36 12 12h176"/></svg>
+  </section>
+
+  <section class="login-main">
+    <div class="card login-card">
+      <h2 id="title">Sign in</h2>
+      <div class="seg" role="group" aria-label="Sign in as">
+        <button type="button" id="rolePatient" aria-pressed="true">Patient</button>
+        <button type="button" id="roleAdmin" aria-pressed="false">Admin</button>
+      </div>
+      <div id="err" class="err" role="alert" hidden></div>
+      <form id="loginForm" novalidate>
+        <div class="field" id="nameField" hidden><label for="fn">Full name</label><input id="fn" autocomplete="name"></div>
+        <div class="field"><label for="un">Username</label><input id="un" autocomplete="username" autocapitalize="none"></div>
+        <div class="field"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"></div>
+        <button class="btn" id="submitBtn" style="width:100%" type="submit">Sign in</button>
+      </form>
+      <p class="hint" id="adminHint" hidden>Administrator access only.</p>
+      <p class="hint" id="patientHint">Demo patient: patient / patient123<br>New here? <button class="link" id="modeBtn" type="button">Create an account</button></p>
+    </div>
+  </section>
+</div>
+
+<script src="app.js"></script>
+<script>
+var role="patient", signup=false;
+var $=function(i){return document.getElementById(i)};
+
+function go(r){location.href=r==="admin"?"admin.html":"patient.html"}
+var s=HMS.session(); if(s) go(s.role);
+
+function showError(m){$("err").textContent=m;$("err").hidden=!m}
+function refresh(){
+  var admin=role==="admin", su=signup&&!admin;
+  $("rolePatient").setAttribute("aria-pressed",!admin);
+  $("roleAdmin").setAttribute("aria-pressed",admin);
+  $("title").textContent=su?"Create patient account":"Sign in";
+  $("submitBtn").textContent=su?"Create account":"Sign in";
+  $("nameField").hidden=!su;
+  $("pw").autocomplete=su?"new-password":"current-password";
+  $("adminHint").hidden=!admin;
+  $("patientHint").hidden=admin;
+  $("modeBtn").textContent=signup?"Sign in":"Create an account";
+  showError("");
+}
+$("rolePatient").onclick=function(){role="patient";refresh()};
+$("roleAdmin").onclick=function(){role="admin";signup=false;refresh()};
+$("modeBtn").onclick=function(){signup=!signup;refresh()};
+
+$("loginForm").onsubmit=async function(e){
+  e.preventDefault();
+  var body={username:$("un").value.trim(),password:$("pw").value}, r, btn=$("submitBtn");
+  btn.disabled=true;
+  try{
+    if(role==="patient"&&signup){body.name=$("fn").value.trim();r=await HMS.api("POST","/api/signup",body)}
+    else{body.role=role;r=await HMS.api("POST","/api/login",body)}
+    HMS.setSession(r.session); go(r.session.role);
+  }catch(err){showError(err.message)}
+  btn.disabled=false;
+};
+</script>
+</body>
+</html>

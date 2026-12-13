@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Patient portal – Meridian Clinic</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="side-brand"><h2>Meridian Clinic</h2><span>Patient portal</span></div>
+    <nav class="side-nav" aria-label="Main">
+      <button id="navBook" data-view="book">Book an appointment</button>
+      <button id="navMine" data-view="mine">My appointment</button>
+    </nav>
+    <div class="side-foot"><div class="name" id="who"></div><button class="btn sm" id="logout">Sign out</button></div>
+  </aside>
+  <main class="content" id="view"></main>
+</div>
+
+<script src="app.js"></script>
+<script>
+var sess=HMS.guard("patient"), $=function(i){return document.getElementById(i)}, view="book", q="", fdate="";
+
+function setView(v){view=v;render()}
+async function render(){
+  try{await HMS.refresh()}catch(e){HMS.toast(e.message)}
+  paint();
+}
+function paint(){
+  var me=HMS.userOf(sess.id); if(!me) return; $("who").textContent=me.name;
+  $("navBook").setAttribute("aria-current",view==="book"?"page":"false");
+  $("navMine").setAttribute("aria-current",view==="mine"?"page":"false");
+  view==="book"?renderBook():renderMine();
+}
+
+/* ---- Book an appointment ---- */
+function renderBook(){
+  var db=HMS.load(), mine=HMS.myAppt(sess.id);
+  var dates=[]; db.slots.forEach(function(s){if(!s.by&&!HMS.isPast(s)&&dates.indexOf(s.date)<0)dates.push(s.date)}); dates.sort();
+  if(dates.indexOf(fdate)<0) fdate="";
+  $("view").innerHTML='<div class="hero"><h1>Hello, '+HMS.esc(HMS.userOf(sess.id).name.split(" ")[0])+'</h1><p>Choose a doctor and a time that suits you. Your care starts here.</p><svg viewBox="0 0 360 60" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M0 32h110l16-26 26 50 20-36 12 12h176"/></svg></div>'
+    +(mine?'<div class="notice"><span>You already have an appointment on <strong>'+HMS.fmtDate(mine.date)+' at '+mine.time+'</strong>. Cancel it first to book a different time.</span><button class="btn sm" id="goMine">View appointment</button></div>':'')
+    +'<div class="filters"><input id="q" type="search" placeholder="Search by doctor or specialty" aria-label="Search doctors" value="'+HMS.esc(q)+'"><select id="fd" aria-label="Filter by date"><option value="">All dates</option>'
+    +dates.map(function(d){return '<option value="'+d+'"'+(d===fdate?' selected':'')+'>'+HMS.fmtDate(d)+'</option>'}).join("")+'</select></div><div class="docs" id="docs"></div>';
+  $("q").oninput=function(){q=this.value;renderDocs()};
+  $("fd").onchange=function(){fdate=this.value;renderDocs()};
+  if(mine) $("goMine").onclick=function(){setView("mine")};
+  renderDocs();
+}
+function renderDocs(){
+  var db=HMS.load(), mine=HMS.myAppt(sess.id), term=q.trim().toLowerCase(), html="";
+  db.docs.forEach(function(d){
+    if(term&&(d.name+" "+d.spec).toLowerCase().indexOf(term)<0) return;
+    var open=db.slots.filter(function(s){return s.doc===d.id&&!s.by&&!HMS.isPast(s)&&(!fdate||s.date===fdate)}).sort(HMS.cmp);
+    var byDay={}; open.forEach(function(s){(byDay[s.date]=byDay[s.date]||[]).push(s)});
+    html+='<article class="doc-card"><div class="doc-head"><div class="avatar" style="background:'+HMS.color(d.name)+'">'+HMS.initials(d.name)+'</div><div><h3>'+HMS.esc(d.name)+'</h3><div class="spec">'+HMS.esc(d.spec)+'</div></div><span class="tag'+(open.length?'':' bad')+'">'+open.length+' open</span></div>'
+      +(open.length?Object.keys(byDay).sort().map(function(day){
+          var p=day.split("-"), dt=new Date(+p[0],+p[1]-1,+p[2]);
+          return '<div class="day-row"><div class="day">'+dt.toLocaleDateString("en-GB",{weekday:"short"})+'<strong>'+dt.toLocaleDateString("en-GB",{day:"numeric",month:"short"})+'</strong></div><div class="times">'
+            +byDay[day].map(function(s){return '<button class="chip" data-id="'+s.id+'"'+(mine?' disabled':'')+'>'+s.time+'</button>'}).join("")+'</div></div>';
+        }).join(""):'<div class="empty">No open slots for this selection.</div>')+'</article>';
+  });
+  $("docs").innerHTML=html||'<div class="card empty" style="grid-column:1/-1">No doctors match your search.</div>';
+}
+
+/* ---- Slot click -> confirmation prompt -> booking ---- */
+document.addEventListener("click",function(e){
+  var b=e.target.closest(".chip"); if(!b) return;
+  var s=HMS.load().slots.filter(function(x){return x.id===b.dataset.id})[0], d=s&&HMS.docOf(s.doc);
+  if(!s||s.by) return HMS.toast("Sorry, that slot was just taken."), render();
+  HMS.confirm({title:"Confirm your appointment",ok:"Confirm booking",rows:[["Doctor",d.name],["Specialty",d.spec],["Date",HMS.fmtDate(s.date)],["Time",s.time]]},async function(){
+    try{await HMS.api("POST","/api/book",{slotId:s.id});HMS.toast("Appointment booked.");view="mine"}
+    catch(err){HMS.toast(err.message)}
+    render();
+  });
+});
+
+/* ---- My appointment ---- */
+function renderMine(){
+  HMS.load(); var a=HMS.myAppt(sess.id), h='<div class="page-head"><h1>My appointment</h1></div>';
+  if(a){
+    var d=HMS.docOf(a.doc)||{name:"Doctor",spec:""};
+    h+='<div class="card appt"><div class="avatar" style="background:'+HMS.color(d.name)+'">'+HMS.initials(d.name)+'</div><div style="flex:1"><div class="big">'+HMS.esc(d.name)+'</div><div class="spec">'+HMS.esc(d.spec)+'</div><div style="margin-top:.5rem"><strong>'+HMS.fmtDate(a.date)+'</strong> at <strong>'+a.time+'</strong></div></div><button class="btn danger" id="cancel">Cancel appointment</button></div>';
+  } else h+='<div class="card empty">You have no appointment booked.<br><br><button class="btn" id="goBook">Find a doctor</button></div>';
+  $("view").innerHTML=h;
+  if(a) $("cancel").onclick=function(){
+    var d=HMS.docOf(a.doc)||{name:"Doctor",spec:""};
+    HMS.confirm({title:"Cancel this appointment?",ok:"Cancel appointment",danger:true,rows:[["Doctor",d.name],["Date",HMS.fmtDate(a.date)],["Time",a.time]]},async function(){
+      try{await HMS.api("POST","/api/cancel");HMS.toast("Appointment cancelled.");view="book"}catch(err){HMS.toast(err.message)}
+      render();
+    });
+  }; else $("goBook").onclick=function(){setView("book")};
+}
+
+$("navBook").onclick=function(){setView("book")};
+$("navMine").onclick=function(){setView("mine")};
+$("logout").onclick=HMS.logout;
+if(sess) render();
+</script>
+</body>
+</html>
